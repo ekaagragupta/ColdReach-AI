@@ -4,13 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/prepare-prisma.js && prisma generate && next build",
+    "postinstall": "node scripts/prepare-prisma.js && prisma generate",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:push": "prisma db push",
-    "db:generate": "prisma generate",
+    "db:push": "node scripts/prepare-prisma.js && prisma db push",
+    "db:generate": "node scripts/prepare-prisma.js && prisma generate",
     "db:studio": "prisma studio"
   },
   "dependencies": {

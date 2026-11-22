@@ -39,6 +39,7 @@ model Campaign {
   attachmentFilename String?
   attachmentSize     Int?
   attachmentMime     String?
+  attachmentBase64   String?
   startedAt          DateTime?
   completedAt        DateTime?
   createdAt          DateTime            @default(now())

@@ -54,6 +54,13 @@ export async function sendEmailViaGmail(params: SendSingleEmailParams): Promise<
         attachmentBuffer = Buffer.from(attachmentBase64, 'base64');
       } else if (attachmentPath) {
         attachmentBuffer = await readPdfAttachment(attachmentPath);
+      } else {
+        return {
+          success: false,
+          error:
+            'Attachment file data is missing for this campaign. Please refresh the page, re-upload your PDF resume, and try again.',
+          isTransient: false,
+        };
       }
     }
 

@@ -52,6 +52,16 @@ export async function POST(request: NextRequest) {
       recipients = [],
     } = body;
 
+    if (attachmentFilename && !attachmentBase64 && !attachmentPath) {
+      return NextResponse.json(
+        {
+          error:
+            'Attachment file data is missing. Please refresh the page and re-upload your PDF resume.',
+        },
+        { status: 400 }
+      );
+    }
+
     if (attachmentBase64) {
       const pdfValidation = validatePdfBuffer(
         Buffer.from(attachmentBase64, 'base64'),

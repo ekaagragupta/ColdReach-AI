@@ -74,7 +74,8 @@ export default function NewCampaignPage() {
   // PDF Attachment state
   const [attachment, setAttachment] = useState<{
     filename: string;
-    path: string;
+    path: string | null;
+    base64?: string | null;
     sizeFormatted: string;
     sizeBytes: number;
   } | null>(null);
@@ -197,12 +198,24 @@ export default function NewCampaignPage() {
         method: 'POST',
         body: formData,
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {
+          error:
+            res.status === 413
+              ? 'PDF is too large for serverless upload (limit: 3 MB). Please compress your PDF and try again.'
+              : rawText.slice(0, 200) || 'Failed to upload PDF resume.',
+        };
+      }
 
       if (res.ok && data.success) {
         setAttachment({
           filename: data.originalFilename || data.filename,
-          path: data.path,
+          path: data.path || null,
+          base64: data.base64 || null,
           sizeFormatted: data.sizeFormatted,
           sizeBytes: data.sizeBytes,
         });
@@ -220,6 +233,29 @@ export default function NewCampaignPage() {
   // Remove individual recipient
   const handleRemoveRecipient = (email: string) => {
     setRecipients((prev) => prev.filter((r) => r.email !== email));
+  };
+
+  const handlePreviewAttachment = () => {
+    if (!attachment) return;
+    if (attachment.base64) {
+      const binary = atob(attachment.base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      return;
+    }
+    if (attachment.path) {
+      window.open(
+        `/api/attachment/preview?path=${encodeURIComponent(attachment.path)}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    }
   };
 
   // Send single test email
@@ -248,6 +284,7 @@ export default function NewCampaignPage() {
           attachmentPath: attachment?.path || null,
           attachmentFilename: attachment?.filename || null,
           attachmentSize: attachment?.sizeBytes || null,
+          attachmentBase64: attachment?.base64 || null,
           recipients: [{ email: testEmailAddress.trim().toLowerCase() }],
         }),
       });
@@ -298,6 +335,7 @@ export default function NewCampaignPage() {
           attachmentPath: attachment?.path || null,
           attachmentFilename: attachment?.filename || null,
           attachmentSize: attachment?.sizeBytes || null,
+          attachmentBase64: attachment?.base64 || null,
           recipients,
         }),
       });
@@ -849,15 +887,14 @@ export default function NewCampaignPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <a
-                        href={`/api/attachment/preview?path=${encodeURIComponent(attachment.path)}`}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={handlePreviewAttachment}
                         className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-secondary hover:bg-secondary/80 text-foreground transition-colors flex items-center gap-1"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         Preview
-                      </a>
+                      </button>
                       <button
                         onClick={() => fileInputRef.current?.click()}
                         className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-secondary hover:bg-secondary/80 text-foreground transition-colors"
@@ -879,7 +916,7 @@ export default function NewCampaignPage() {
                     <div>
                       <p className="text-xs font-semibold text-foreground">Upload Resume PDF</p>
                       <p className="text-[11px] text-muted-foreground">
-                        Accepts valid PDF documents only up to 25MB.
+                        Accepts valid PDF documents (up to 3MB on cloud hosting, 25MB locally).
                       </p>
                     </div>
                     <button

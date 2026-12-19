@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validatePdfBuffer, hasValidPdfSignature } from '../lib/pdf';
+import { validatePdfBuffer, hasValidPdfSignature, savePdfAttachment } from '../lib/pdf';
 
 describe('PDF Attachment Validation Suite', () => {
   const validPdfHeader = Buffer.from('%PDF-1.4\n%âãÏÓ\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF');
@@ -36,5 +36,20 @@ describe('PDF Attachment Validation Suite', () => {
     const result = validatePdfBuffer(validPdfHeader, 'application/pdf', smallLimit);
     expect(result.isValid).toBe(false);
     expect(result.error).toContain('File size exceeds');
+  });
+
+  it('skips filesystem writes and returns base64 in serverless (VERCEL) mode', async () => {
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    try {
+      const saved = await savePdfAttachment(validPdfHeader, '../my resume.pdf');
+      expect(saved.storedPath).toBeNull();
+      expect(saved.safeFilename).toBe('my_resume.pdf');
+      expect(saved.size).toBe(validPdfHeader.length);
+      expect(Buffer.from(saved.base64, 'base64').equals(validPdfHeader)).toBe(true);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
   });
 });

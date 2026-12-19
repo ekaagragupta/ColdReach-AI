@@ -42,6 +42,7 @@ export async function POST(
       bodyHtml: campaign.bodyHtml || undefined,
       attachmentPath: campaign.attachmentPath,
       attachmentFilename: campaign.attachmentFilename,
+      attachmentBase64: campaign.attachmentBase64,
     });
 
     if (result.success) {

@@ -13,6 +13,7 @@ export interface SendSingleEmailParams {
   bodyHtml?: string;
   attachmentPath?: string | null;
   attachmentFilename?: string | null;
+  attachmentBase64?: string | null;
 }
 
 export interface SendResult {
@@ -43,12 +44,17 @@ export async function sendEmailViaGmail(params: SendSingleEmailParams): Promise<
     bodyHtml,
     attachmentPath,
     attachmentFilename,
+    attachmentBase64,
   } = params;
 
   try {
     let attachmentBuffer: Buffer | undefined;
-    if (attachmentPath && attachmentFilename) {
-      attachmentBuffer = await readPdfAttachment(attachmentPath);
+    if (attachmentFilename) {
+      if (attachmentBase64) {
+        attachmentBuffer = Buffer.from(attachmentBase64, 'base64');
+      } else if (attachmentPath) {
+        attachmentBuffer = await readPdfAttachment(attachmentPath);
+      }
     }
 
     const formattedFrom = fromName ? `"${fromName}" <${fromEmail}>` : fromEmail;

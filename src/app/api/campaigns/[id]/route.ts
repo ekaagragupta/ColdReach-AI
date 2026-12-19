@@ -3,6 +3,8 @@ import { db } from '@/lib/db';
 import { deletePdfAttachment } from '@/lib/pdf';
 import { isCampaignActive } from '@/lib/campaign-queue';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -79,9 +81,13 @@ export async function GET(
         ? Math.round(((counts.SENT + counts.FAILED) / campaign.totalRecipients) * 100)
         : 0;
 
+    const { attachmentBase64, ...campaignData } = campaign;
+    const hasAttachment = Boolean(attachmentBase64 || campaign.attachmentPath);
+
     return NextResponse.json({
       campaign: {
-        ...campaign,
+        ...campaignData,
+        hasAttachment,
         isRunning,
         progressPercent,
         counts,

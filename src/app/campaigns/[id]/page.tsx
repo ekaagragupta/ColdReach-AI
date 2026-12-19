@@ -37,6 +37,7 @@ interface CampaignDetail {
   attachmentFilename: string | null;
   attachmentPath: string | null;
   attachmentSize: number | null;
+  hasAttachment?: boolean;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
@@ -358,11 +359,9 @@ export default function CampaignDetailPage() {
               <span>
                 Resume Attached: <strong>{campaign.attachmentFilename}</strong>
               </span>
-              {campaign.attachmentPath && (
+              {(campaign.hasAttachment || campaign.attachmentPath) && (
                 <a
-                  href={`/api/attachment/preview?path=${encodeURIComponent(
-                    campaign.attachmentPath
-                  )}`}
+                  href={`/api/attachment/preview?campaignId=${encodeURIComponent(campaign.id)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="text-blue-400 hover:underline ml-2"

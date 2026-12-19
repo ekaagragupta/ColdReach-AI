@@ -61,20 +61,35 @@ export function validatePdfBuffer(
   };
 }
 
+export function sanitizePdfFilename(originalFilename: string): string {
+  const cleanOriginal = path.basename(originalFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
+  return cleanOriginal.endsWith('.pdf') ? cleanOriginal : `${cleanOriginal}.pdf`;
+}
+
 /**
- * Saves an uploaded PDF securely to the non-public upload directory.
- * Returns the stored disk path and sanitized filename.
+ * Saves an uploaded PDF securely to the non-public upload directory (local/dev).
+ * On read-only serverless environments (e.g. Vercel), skips disk writes and returns
+ * base64 data so the attachment can be persisted in PostgreSQL instead.
  */
 export async function savePdfAttachment(
   buffer: Buffer,
   originalFilename: string
-): Promise<{ storedPath: string; safeFilename: string; size: number }> {
+): Promise<{ storedPath: string | null; safeFilename: string; size: number; base64: string }> {
+  const safeFilename = sanitizePdfFilename(originalFilename);
+  const base64 = buffer.toString('base64');
+
+  // Serverless platforms like Vercel have a read-only /var/task filesystem.
+  if (process.env.VERCEL) {
+    return {
+      storedPath: null,
+      safeFilename,
+      size: buffer.length,
+      base64,
+    };
+  }
+
   const uploadDir = path.resolve(process.env.UPLOAD_DIR || './uploads/resumes');
   await fs.mkdir(uploadDir, { recursive: true });
-
-  // Sanitize original filename (keep basename, remove illegal characters)
-  const cleanOriginal = path.basename(originalFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const safeFilename = cleanOriginal.endsWith('.pdf') ? cleanOriginal : `${cleanOriginal}.pdf`;
 
   // Generate unique disk storage name using hash to prevent collisions and directory traversal
   const hash = crypto.randomBytes(16).toString('hex');
@@ -87,6 +102,7 @@ export async function savePdfAttachment(
     storedPath,
     safeFilename,
     size: buffer.length,
+    base64,
   };
 }
 

@@ -1,12 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { RecipientInput, processRecipients } from '@/lib/validation';
+import { validatePdfBuffer } from '@/lib/pdf';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     const campaigns = await db.campaign.findMany({
       orderBy: { createdAt: 'desc' },
-      include: {
+      select: {
+        id: true,
+        title: true,
+        subject: true,
+        status: true,
+        totalRecipients: true,
+        sentCount: true,
+        failedCount: true,
+        pendingCount: true,
+        sendIntervalSec: true,
+        attachmentFilename: true,
+        attachmentSize: true,
+        createdAt: true,
+        updatedAt: true,
         googleAccount: {
           select: { email: true, name: true },
         },
@@ -31,9 +47,20 @@ export async function POST(request: NextRequest) {
       attachmentFilename,
       attachmentSize,
       attachmentMime,
+      attachmentBase64,
       sendIntervalSec = 3,
       recipients = [],
     } = body;
+
+    if (attachmentBase64) {
+      const pdfValidation = validatePdfBuffer(
+        Buffer.from(attachmentBase64, 'base64'),
+        attachmentMime || 'application/pdf'
+      );
+      if (!pdfValidation.isValid) {
+        return NextResponse.json({ error: pdfValidation.error }, { status: 400 });
+      }
+    }
 
     if (!subject || !subject.trim()) {
       return NextResponse.json({ error: 'Subject line is required.' }, { status: 400 });
@@ -72,6 +99,7 @@ export async function POST(request: NextRequest) {
         attachmentFilename: attachmentFilename || null,
         attachmentSize: attachmentSize || null,
         attachmentMime: attachmentMime || 'application/pdf',
+        attachmentBase64: attachmentBase64 || null,
         sendIntervalSec: Math.max(1, Number(sendIntervalSec) || 3),
         googleAccountId: activeAccount.id,
         totalRecipients: processed.valid.length,

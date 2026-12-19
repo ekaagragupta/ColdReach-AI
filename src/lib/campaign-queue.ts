@@ -97,6 +97,7 @@ export async function executeCampaign(campaignId: string): Promise<void> {
           bodyHtml: campaign.bodyHtml || undefined,
           attachmentPath: campaign.attachmentPath,
           attachmentFilename: campaign.attachmentFilename,
+          attachmentBase64: campaign.attachmentBase64,
         });
 
         // Retry logic for transient failures (with backoff)
@@ -118,6 +119,7 @@ export async function executeCampaign(campaignId: string): Promise<void> {
               bodyHtml: campaign.bodyHtml || undefined,
               attachmentPath: campaign.attachmentPath,
               attachmentFilename: campaign.attachmentFilename,
+              attachmentBase64: campaign.attachmentBase64,
             });
 
             if (sendResult.success || !sendResult.isTransient) break;

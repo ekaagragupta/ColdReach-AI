@@ -25,6 +25,10 @@ function SettingsContent() {
 
   const [googleStatus, setGoogleStatus] = useState<{
     configured: boolean;
+    encryptionConfigured?: boolean;
+    missingEnv?: string[];
+    redirectUri?: string;
+    dbError?: string | null;
     connected: boolean;
     account: {
       email: string;
@@ -42,8 +46,16 @@ function SettingsContent() {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
+
+  const callbackUrl =
+    googleStatus.redirectUri ||
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}/api/auth/google/callback`
+      : 'http://localhost:3000/api/auth/google/callback');
 
   const loadData = async () => {
     try {
@@ -55,7 +67,15 @@ function SettingsContent() {
       const googleData = await googleRes.json();
       const settingsData = await settingsRes.json();
 
-      setGoogleStatus(googleData);
+      setGoogleStatus({
+        configured: Boolean(googleData.configured),
+        encryptionConfigured: googleData.encryptionConfigured,
+        missingEnv: googleData.missingEnv || [],
+        redirectUri: googleData.redirectUri,
+        dbError: googleData.dbError || (!googleRes.ok && googleData.error ? googleData.error : null),
+        connected: Boolean(googleData.connected),
+        account: googleData.account || null,
+      });
       if (settingsData.settings) {
         setSettings({
           defaultSendInterval: settingsData.settings.defaultSendInterval,
@@ -63,8 +83,9 @@ function SettingsContent() {
           maxRetries: settingsData.settings.maxRetries,
         });
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setConnectError(err.message || 'Failed to check Gmail connection status.');
     } finally {
       setLoading(false);
     }
@@ -74,8 +95,19 @@ function SettingsContent() {
     loadData();
   }, []);
 
+  const handleCopyRedirectUri = async () => {
+    try {
+      await navigator.clipboard.writeText(callbackUrl);
+      setCopiedRedirect(true);
+      setTimeout(() => setCopiedRedirect(false), 2000);
+    } catch {
+      // ignore clipboard failures in restricted contexts
+    }
+  };
+
   const handleConnectGmail = async () => {
     setConnecting(true);
+    setConnectError(null);
     try {
       const res = await fetch('/api/auth/google/url');
       const data = await res.json();
@@ -83,11 +115,11 @@ function SettingsContent() {
       if (data.url) {
         window.location.href = data.url;
       } else {
-        alert(data.error || 'Failed to initiate Google OAuth consent flow.');
+        setConnectError(data.error || 'Failed to initiate Google OAuth consent flow.');
         setConnecting(false);
       }
     } catch (err: any) {
-      alert(err.message);
+      setConnectError(err.message || 'Failed to initiate Google OAuth consent flow.');
       setConnecting(false);
     }
   };
@@ -142,6 +174,43 @@ function SettingsContent() {
           <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>Google authorization error: {errorParam}</span>
+          </div>
+        )}
+
+        {connectError && (
+          <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{connectError}</span>
+          </div>
+        )}
+
+        {!loading && ((googleStatus.missingEnv && googleStatus.missingEnv.length > 0) || googleStatus.dbError) && (
+          <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+              <div className="space-y-1">
+                <p className="font-semibold text-amber-300">
+                  Server configuration required before Gmail can connect
+                </p>
+                {googleStatus.missingEnv && googleStatus.missingEnv.length > 0 && (
+                  <p>
+                    Missing environment variable(s):{' '}
+                    <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-100">
+                      {googleStatus.missingEnv.join(', ')}
+                    </code>
+                  </p>
+                )}
+                {googleStatus.dbError && (
+                  <p className="text-amber-200/90">Database issue: {googleStatus.dbError}</p>
+                )}
+                <p className="text-amber-200/80">
+                  Redirect URI to register in Google Cloud Console:{' '}
+                  <code className="bg-black/40 px-1.5 py-0.5 rounded text-blue-300 break-all">
+                    {callbackUrl}
+                  </code>
+                </p>
+              </div>
+            </div>
           </div>
         )}
 
@@ -286,7 +355,7 @@ function SettingsContent() {
                     <li>Select <strong>External</strong> User Type.</li>
                     <li>Enter App Name (e.g. <em>ColdReach AI</em>) and your email.</li>
                     <li>Add Scope: <code>https://www.googleapis.com/auth/gmail.send</code>.</li>
-                    <li>Add your personal Gmail address to <strong>Test Users</strong>.</li>
+                    <li>Add your personal Gmail address to <strong>Test Users</strong> (or publish the app to Production so refresh tokens do not expire after 7 days).</li>
                   </ul>
                 </li>
                 <li>
@@ -297,9 +366,16 @@ function SettingsContent() {
                     <li>Application Type: <strong>Web application</strong>.</li>
                     <li>
                       Authorized redirect URIs: Add{' '}
-                      <code className="text-blue-400 bg-secondary px-1.5 py-0.5 rounded">
-                        http://localhost:3000/api/auth/google/callback
+                      <code className="text-blue-400 bg-secondary px-1.5 py-0.5 rounded break-all">
+                        {callbackUrl}
                       </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyRedirectUri}
+                        className="ml-2 px-2 py-0.5 rounded bg-secondary hover:bg-secondary/80 text-foreground text-[10px] font-semibold"
+                      >
+                        {copiedRedirect ? 'Copied!' : 'Copy'}
+                      </button>
                     </li>
                   </ul>
                 </li>

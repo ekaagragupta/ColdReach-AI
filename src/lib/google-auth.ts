@@ -10,31 +10,90 @@ export const GMAIL_SCOPES = [
 ];
 
 export function isGoogleConfigured(): boolean {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
   return Boolean(
-    process.env.GOOGLE_CLIENT_ID &&
-    process.env.GOOGLE_CLIENT_SECRET &&
-    process.env.GOOGLE_CLIENT_ID.trim() !== '' &&
-    process.env.GOOGLE_CLIENT_SECRET.trim() !== '' &&
-    !process.env.GOOGLE_CLIENT_ID.includes('your-google-client-id')
+    clientId &&
+    clientSecret &&
+    !clientId.includes('your-google-client-id') &&
+    !clientSecret.includes('your-google-client-secret')
   );
 }
 
-export function getRedirectUri(): string {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  return `${baseUrl.replace(/\/$/, '')}/api/auth/google/callback`;
+export function isEncryptionConfigured(): boolean {
+  const key = process.env.ENCRYPTION_KEY?.trim();
+  return Boolean(key && key.length >= 16);
+}
+
+export function getMissingEnvVars(): string[] {
+  const missing: string[] = [];
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const encryptionKey = process.env.ENCRYPTION_KEY?.trim();
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+
+  if (!databaseUrl) missing.push('DATABASE_URL');
+  if (!clientId || clientId.includes('your-google-client-id')) missing.push('GOOGLE_CLIENT_ID');
+  if (!clientSecret || clientSecret.includes('your-google-client-secret')) {
+    missing.push('GOOGLE_CLIENT_SECRET');
+  }
+  if (!encryptionKey || encryptionKey.length < 16) missing.push('ENCRYPTION_KEY');
+
+  return missing;
+}
+
+/**
+ * Extracts the external origin (scheme + host) from a Next.js/Web Request.
+ */
+export function getRequestOrigin(request?: Request): string | undefined {
+  if (!request) return undefined;
+  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const host = forwardedHost || request.headers.get('host')?.split(',')[0]?.trim();
+  if (host) {
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+    const proto = forwardedProto || (isLocalHost ? 'http' : 'https');
+    return `${proto}://${host}`;
+  }
+  try {
+    return new URL(request.url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+export function getAppBaseUrl(requestOrigin?: string): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, '');
+  const isConfiguredLocalhost =
+    configured !== undefined && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured);
+
+  if (configured && !(isConfiguredLocalhost && process.env.VERCEL)) {
+    return configured;
+  }
+  if (requestOrigin) {
+    return requestOrigin.trim().replace(/\/$/, '');
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim().replace(/\/$/, '')}`;
+  }
+  return 'http://localhost:3000';
+}
+
+export function getRedirectUri(requestOrigin?: string): string {
+  return `${getAppBaseUrl(requestOrigin)}/api/auth/google/callback`;
 }
 
 /**
  * Creates a fresh OAuth2 client using current environment credentials.
  */
-export function createOAuth2Client(): OAuth2Client {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const redirectUri = getRedirectUri();
+export function createOAuth2Client(requestOrigin?: string): OAuth2Client {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const redirectUri = getRedirectUri(requestOrigin);
 
   if (!clientId || !clientSecret) {
     throw new Error(
-      'Google OAuth credentials are missing. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local'
+      'Google OAuth credentials are missing. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your environment variables.'
     );
   }
 
@@ -44,8 +103,8 @@ export function createOAuth2Client(): OAuth2Client {
 /**
  * Generates the Google OAuth authorization URL.
  */
-export function getAuthorizationUrl(state?: string): string {
-  const client = createOAuth2Client();
+export function getAuthorizationUrl(state?: string, requestOrigin?: string): string {
+  const client = createOAuth2Client(requestOrigin);
 
   return client.generateAuthUrl({
     access_type: 'offline', // Mandatory for receiving a refresh token
@@ -54,6 +113,16 @@ export function getAuthorizationUrl(state?: string): string {
     include_granted_scopes: true,
     state: state || 'coldreach_connect',
   });
+}
+
+async function parseJsonSafe(res: Response): Promise<any> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { error: text.slice(0, 300) };
+  }
 }
 
 interface GoogleTokenResponse {
@@ -68,10 +137,13 @@ interface GoogleTokenResponse {
  * Robustly exchanges authorization code for tokens using native fetch.
  * Immune to node-fetch premature close bugs on modern Node.js runtimes.
  */
-export async function exchangeCodeForTokens(code: string): Promise<GoogleTokenResponse> {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const redirectUri = getRedirectUri();
+export async function exchangeCodeForTokens(
+  code: string,
+  requestOrigin?: string
+): Promise<GoogleTokenResponse> {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const redirectUri = getRedirectUri(requestOrigin);
 
   if (!clientId || !clientSecret) {
     throw new Error('Google OAuth credentials not configured in environment.');
@@ -94,7 +166,7 @@ export async function exchangeCodeForTokens(code: string): Promise<GoogleTokenRe
     body: params.toString(),
   });
 
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok) {
     throw new Error(
       `Google token exchange error (${res.status}): ${
@@ -119,7 +191,7 @@ export async function fetchGoogleUserInfo(
     },
   });
 
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok) {
     throw new Error(
       `Google userinfo error (${res.status}): ${
@@ -137,8 +209,8 @@ export async function fetchGoogleUserInfo(
 export async function refreshGoogleAccessToken(
   refreshToken: string
 ): Promise<{ access_token: string; expires_in?: number }> {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
   if (!clientId || !clientSecret) {
     throw new Error('Google OAuth credentials not configured in environment.');
@@ -160,7 +232,7 @@ export async function refreshGoogleAccessToken(
     body: params.toString(),
   });
 
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok) {
     const errMsg = data.error_description || data.error || '';
     if (errMsg.includes('invalid_grant') || errMsg.includes('expired') || errMsg.includes('revoked')) {
@@ -178,14 +250,30 @@ export async function refreshGoogleAccessToken(
  * Handles the OAuth authorization code exchange, retrieves user profile,
  * encrypts tokens, and stores them in the database.
  */
-export async function handleOAuthCallback(code: string): Promise<{
+export async function handleOAuthCallback(
+  code: string,
+  requestOrigin?: string
+): Promise<{
   id: string;
   email: string;
   name: string | null;
   picture: string | null;
 }> {
+  if (!isEncryptionConfigured()) {
+    throw new Error(
+      'ENCRYPTION_KEY is not configured in environment variables. Please set a 64-character hex ENCRYPTION_KEY.'
+    );
+  }
+
   // Exchange code for tokens via resilient native fetch
-  const tokens = await exchangeCodeForTokens(code);
+  const tokens = await exchangeCodeForTokens(code, requestOrigin);
+
+  // Verify gmail.send permission was actually granted
+  if (tokens.scope && !tokens.scope.includes('https://www.googleapis.com/auth/gmail.send')) {
+    throw new Error(
+      'Gmail send permission was not granted. Please reconnect and make sure the "Send email on your behalf" checkbox is checked on Google\'s consent screen.'
+    );
+  }
 
   // Fetch user info from Google via resilient native fetch
   const userInfo = await fetchGoogleUserInfo(tokens.access_token);
